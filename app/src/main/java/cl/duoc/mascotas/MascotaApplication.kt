@@ -8,7 +8,7 @@ import cl.duoc.mascotas.repository.PetRepository
 class MascotaApplication : Application() {
     val chlorineRepository by lazy {
         val db=Room.databaseBuilder(this, cl.duoc.mascotas.data.ChlorineDatabase::class.java,"chlorine.db").build()
-        cl.duoc.mascotas.data.ChlorineRepository(db.dao(),cl.duoc.mascotas.data.SimulatedMonitoringApi())
+        cl.duoc.mascotas.data.ChlorineRepository(db.dao(),cl.duoc.mascotas.data.Services.monitor)
     }
     val database by lazy {
         Room.databaseBuilder(this, PetDatabase::class.java, "mascotas.db").build()

@@ -10,12 +10,13 @@ import java.io.File
 import java.util.UUID
 
 /** Las imágenes se copian a almacenamiento privado: no dependemos de permisos temporales. */
-class PhotoStorage(private val context: Context) {
+class PhotoStorage(private val context: Context,
+    private val uri: (File) -> Uri = { file ->
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+) {
     private val directory get() = File(context.filesDir, "photos").apply { mkdirs() }
     fun createCapture(): Uri = uri(File.createTempFile("camera_", ".jpg", directory))
-    private fun uri(file: File): Uri = FileProvider.getUriForFile(
-        context, "${context.packageName}.fileprovider", file
-    )
     suspend fun importImage(source: Uri): String = withContext(Dispatchers.IO) {
         val file = File(directory, "${UUID.randomUUID()}.img")
         try {
@@ -51,3 +52,4 @@ class PhotoStorage(private val context: Context) {
         runCatching { context.contentResolver.delete(Uri.parse(uri), null, null) }
     }
 }
+
