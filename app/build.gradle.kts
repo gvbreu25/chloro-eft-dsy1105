@@ -69,10 +69,10 @@ tasks.register<JacocoReport>("coverage") {
     dependsOn("testDebugUnitTest")
     classDirectories.setFrom(fileTree("build/tmp/kotlin-classes/debug/cl/duoc/mascotas") {
         include("data/**", "model/**", "viewmodel/**", "repository/**")
-        exclude("**/Pet*", "**/SettingsRepository*", "**/*_Impl*")
+        exclude("**/Pet*", "**/*_Impl*")
     })
     sourceDirectories.setFrom(files("src/main/java"))
-    executionData.setFrom(fileTree("build") { include("**/testDebugUnitTest.exec") })
+    executionData.setFrom(files("build/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"))
     reports { xml.required.set(true); html.required.set(true) }
 }
 tasks.withType<Test>().configureEach {
@@ -81,4 +81,5 @@ tasks.withType<Test>().configureEach {
         excludes = listOf("jdk.internal.*")
     }
 }
+
 
