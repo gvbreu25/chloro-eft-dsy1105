@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PhotoStorage.kt</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">cl.duoc.mascotas.repository</a> &gt; <span class="el_source">PhotoStorage.kt</span></div><h1>PhotoStorage.kt</h1><pre class="source lang-java linenums">package cl.duoc.mascotas.repository
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Las imágenes se copian a almacenamiento privado: no dependemos de permisos temporales. */
+<span class="fc" id="L13">class PhotoStorage(</span>
+<span class="fc" id="L14">    private val context: Context,</span>
+<span class="fc" id="L15">    private val uri: (File) -&gt; Uri = { file -&gt;</span>
+<span class="nc" id="L16">        FileProvider.getUriForFile(context, &quot;${context.packageName}.fileprovider&quot;, file)</span>
+    },
+<span class="fc" id="L18">) {</span>
+    private val directory
+<span class="fc" id="L20">        get() = File(context.filesDir, &quot;photos&quot;).apply { mkdirs() }</span>
+
+<span class="fc" id="L22">    fun createCapture(): Uri = uri(File.createTempFile(&quot;camera_&quot;, &quot;.jpg&quot;, directory))</span>
+
+    suspend fun importImage(source: Uri): String =
+<span class="pc bpc" id="L25" title="1 of 2 branches missed.">        withContext(Dispatchers.IO) {</span>
+<span class="fc" id="L26">            val file = File(directory, &quot;${UUID.randomUUID()}.img&quot;)</span>
+<span class="fc" id="L27">            try {</span>
+<span class="pc" id="L28">                context.contentResolver.openInputStream(source).use { input -&gt;</span>
+<span class="pc bpc" id="L29" title="1 of 2 branches missed.">                    requireNotNull(input) { &quot;No se pudo abrir la imagen.&quot; }</span>
+<span class="pc" id="L30">                    file.outputStream().use { output -&gt;</span>
+<span class="fc" id="L31">                        val buffer = ByteArray(8192)</span>
+<span class="fc" id="L32">                        var total = 0L</span>
+<span class="fc" id="L33">                        while (true) {</span>
+<span class="fc" id="L34">                            val read = input.read(buffer)</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">                            if (read == -1) break</span>
+<span class="fc" id="L36">                            total += read</span>
+<span class="pc bpc" id="L37" title="2 of 4 branches missed.">                            require(total &lt;= 20 * 1024 * 1024) {</span>
+<span class="nc" id="L38">                                &quot;La foto debe pesar como máximo 20 MB.&quot;</span>
+                            }
+<span class="fc" id="L40">                            output.write(buffer, 0, read)</span>
+                        }
+<span class="fc" id="L42">                    }</span>
+<span class="fc" id="L43">                }</span>
+<span class="fc" id="L44">                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }</span>
+<span class="fc" id="L45">                BitmapFactory.decodeFile(file.absolutePath, options)</span>
+<span class="pc bpc" id="L46" title="3 of 6 branches missed.">                require(options.outWidth &gt; 0 &amp;&amp; options.outHeight &gt; 0) {</span>
+<span class="nc" id="L47">                    &quot;Selecciona una imagen válida.&quot;</span>
+                }
+<span class="fc" id="L49">                uri(file).toString()</span>
+<span class="fc" id="L50">            } catch (e: Exception) {</span>
+<span class="fc" id="L51">                file.delete()</span>
+<span class="fc" id="L52">                throw e</span>
+<span class="fc" id="L53">            }</span>
+<span class="fc" id="L54">        }</span>
+
+    suspend fun validateCapture(source: Uri): String =
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">        withContext(Dispatchers.IO) {</span>
+<span class="fc" id="L58">            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }</span>
+<span class="pc" id="L59">            context.contentResolver.openInputStream(source).use {</span>
+<span class="fc" id="L60">                BitmapFactory.decodeStream(it, null, options)</span>
+            }
+<span class="pc bpc" id="L62" title="3 of 6 branches missed.">            require(options.outWidth &gt; 0 &amp;&amp; options.outHeight &gt; 0) {</span>
+<span class="nc" id="L63">                &quot;La cámara no guardó una foto válida.&quot;</span>
+            }
+<span class="fc" id="L65">            source.toString()</span>
+<span class="fc" id="L66">        }</span>
+
+    fun discardCapture(uri: String) {
+<span class="pc" id="L69">        runCatching { context.contentResolver.delete(Uri.parse(uri), null, null) }</span>
+<span class="fc" id="L70">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChlorineData.kt</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">cl.duoc.mascotas.data</a> &gt; <span class="el_source">ChlorineData.kt</span></div><h1>ChlorineData.kt</h1><pre class="source lang-java linenums">package cl.duoc.mascotas.data
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+
+@Entity(tableName = &quot;measurements&quot;)
+<span class="fc" id="L8">data class Measurement(</span>
+<span class="pc" id="L9">    @PrimaryKey(autoGenerate = true) val id: Long = 0,</span>
+<span class="fc" id="L10">    val farm: String,</span>
+<span class="fc" id="L11">    val shed: String,</span>
+<span class="fc" id="L12">    val point: String,</span>
+<span class="fc" id="L13">    val chlorine: Double,</span>
+<span class="fc" id="L14">    val measuredAt: String,</span>
+<span class="fc" id="L15">    val status: String,</span>
+<span class="fc" id="L16">    val limits: String,</span>
+<span class="fc" id="L17">    val photoUri: String? = null,</span>
+<span class="fc" id="L18">    val source: String = &quot;Control manual&quot;,</span>
+<span class="fc" id="L19">)</span>
+
+@Entity(
+    tableName = &quot;actions&quot;,
+    foreignKeys =
+        [
+            ForeignKey(
+                entity = Measurement::class,
+                parentColumns = [&quot;id&quot;],
+                childColumns = [&quot;measurementId&quot;],
+                onDelete = ForeignKey.CASCADE,
+            )
+        ],
+    indices = [Index(&quot;measurementId&quot;)],
+)
+<span class="pc" id="L34">data class CorrectiveAction(</span>
+<span class="pc" id="L35">    @PrimaryKey(autoGenerate = true) val id: Long = 0,</span>
+<span class="fc" id="L36">    val measurementId: Long,</span>
+<span class="fc" id="L37">    val description: String,</span>
+<span class="fc" id="L38">    val createdAt: String,</span>
+<span class="fc" id="L39">    val resolved: Boolean,</span>
+<span class="nc" id="L40">)</span>
+
+@Dao
+interface ChlorineDao {
+    @Query(&quot;SELECT * FROM measurements ORDER BY measuredAt DESC, id DESC&quot;)
+    fun observe(): Flow&lt;List&lt;Measurement&gt;&gt;
+
+    @Query(&quot;SELECT * FROM actions ORDER BY id DESC&quot;) fun actions(): Flow&lt;List&lt;CorrectiveAction&gt;&gt;
+
+    @Upsert suspend fun put(value: Measurement)
+
+    @Query(&quot;DELETE FROM measurements WHERE id &lt; 0&quot;) suspend fun clearRemote()
+
+    @Transaction
+    suspend fun replaceRemote(rows: List&lt;Measurement&gt;, actions: List&lt;CorrectiveAction&gt;) {
+<span class="fc" id="L55">        clearRemote()</span>
+<span class="fc" id="L56">        rows.forEach { put(it) }</span>
+<span class="fc" id="L57">        actions.forEach { addAction(it) }</span>
+<span class="fc" id="L58">    }</span>
+
+    @Insert suspend fun addAction(value: CorrectiveAction)
+
+    @Query(&quot;DELETE FROM measurements WHERE id=:id&quot;) suspend fun delete(id: Long)
+}
+
+<span class="fc" id="L65">@Database(</span>
+    entities = [Measurement::class, CorrectiveAction::class],
+    version = 1,
+    exportSchema = true,
+)
+<span class="fc" id="L70">abstract class ChlorineDatabase : RoomDatabase() {</span>
+    abstract fun dao(): ChlorineDao
+}
+
+<span class="fc" id="L74">data class MonitoringPoint(val farm: String, val shed: String, val name: String)</span>
+
+interface MonitoringApi {
+    suspend fun points(): List&lt;MonitoringPoint&gt;
+}
+
+/** Doble de API en memoria: datos ficticios, sin HTTP ni conexión empresarial. */
+<span class="fc" id="L81">class SimulatedMonitoringApi : MonitoringApi {</span>
+    override suspend fun points() =
+<span class="fc" id="L83">        listOf(</span>
+<span class="fc" id="L84">            MonitoringPoint(&quot;Granja Norte (demo)&quot;, &quot;Galpón A&quot;, &quot;Entrada de agua&quot;),</span>
+<span class="fc" id="L85">            MonitoringPoint(&quot;Granja Norte (demo)&quot;, &quot;Galpón B&quot;, &quot;Bebederos&quot;),</span>
+<span class="fc" id="L86">            MonitoringPoint(&quot;Granja Sur (demo)&quot;, &quot;Galpón 1&quot;, &quot;Estanque&quot;),</span>
+<span class="fc" id="L87">        )</span>
+}
+
+// Los id negativos distinguen la réplica del servidor de los controles locales históricos.
+<span class="fc" id="L91">class ChlorineRepository(private val dao: ChlorineDao, private val api: MonitorApi) {</span>
+<span class="fc" id="L92">    val measurements = dao.observe()</span>
+<span class="fc" id="L93">    val actions = dao.actions()</span>
+
+<span class="fc" id="L95">    suspend fun points() = api.points()</span>
+
+<span class="fc" id="L97">    suspend fun ranges() = api.ranges()</span>
+
+    suspend fun configure(token: String, ranges: cl.duoc.mascotas.model.ChlorineRanges) =
+<span class="fc" id="L100">        api.ranges(token, ranges)</span>
+
+<span class="fc" id="L102">    suspend fun refresh(token: String) {</span>
+<span class="fc" id="L103">        val photos = measurements.first().associate { it.id to it.photoUri }</span>
+<span class="fc" id="L104">        val rows = api.list(token).map { it.copy(id = -it.id, photoUri = photos[-it.id]) }</span>
+<span class="fc" id="L105">        val ids = rows.map { it.id }.toSet()</span>
+<span class="fc" id="L106">        val notes =</span>
+<span class="fc" id="L107">            api.actions(token)</span>
+<span class="fc" id="L108">                .filter { -it.measurementId in ids }</span>
+<span class="fc" id="L109">                .map { it.copy(id = -it.id, measurementId = -it.measurementId) }</span>
+<span class="fc" id="L110">        dao.replaceRemote(rows, notes)</span>
+<span class="fc" id="L111">    }</span>
+
+<span class="fc" id="L113">    suspend fun save(token: String, value: Measurement, key: String): Measurement {</span>
+<span class="fc" id="L114">        val form =</span>
+<span class="fc" id="L115">            Control(</span>
+<span class="fc" id="L116">                value.farm,</span>
+<span class="fc" id="L117">                value.shed,</span>
+<span class="fc" id="L118">                value.point,</span>
+<span class="fc" id="L119">                value.chlorine,</span>
+<span class="fc" id="L120">                value.measuredAt,</span>
+<span class="fc" id="L121">                key,</span>
+<span class="fc" id="L122">                value.source,</span>
+            )
+<span class="fc" id="L124">        val saved =</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            if (value.id &lt; 0) api.update(token, -value.id, form) else api.create(token, form)</span>
+<span class="fc" id="L126">        val local = saved.copy(id = -saved.id, photoUri = value.photoUri)</span>
+<span class="fc" id="L127">        dao.put(local)</span>
+<span class="fc" id="L128">        return local</span>
+    }
+
+    suspend fun addAction(token: String, id: Long, text: String, resolved: Boolean, key: String) {
+<span class="pc bpc" id="L132" title="1 of 2 branches missed.">        api.action(token, ActionForm(-id, text, resolved, key))</span>
+<span class="fc" id="L133">        refresh(token)</span>
+<span class="fc" id="L134">    }</span>
+
+    suspend fun delete(token: String, id: Long) {
+<span class="fc" id="L137">        api.delete(token, -id)</span>
+<span class="fc" id="L138">        dao.delete(id)</span>
+<span class="fc" id="L139">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

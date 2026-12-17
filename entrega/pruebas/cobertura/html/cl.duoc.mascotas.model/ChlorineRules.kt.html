@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChlorineRules.kt</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">cl.duoc.mascotas.model</a> &gt; <span class="el_source">ChlorineRules.kt</span></div><h1>ChlorineRules.kt</h1><pre class="source lang-java linenums">package cl.duoc.mascotas.model
+
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+<span class="fc" id="L6">data class ChlorineRanges(</span>
+<span class="fc" id="L7">    val criticalLow: Double,</span>
+<span class="fc" id="L8">    val normalLow: Double,</span>
+<span class="fc" id="L9">    val normalHigh: Double,</span>
+<span class="fc" id="L10">    val criticalHigh: Double,</span>
+) {
+    fun valid() =
+<span class="fc bfc" id="L13" title="All 8 branches covered.">        listOf(criticalLow, normalLow, normalHigh, criticalHigh).all { it.isFinite() &amp;&amp; it &gt;= 0 } &amp;&amp;</span>
+<span class="fc bfc" id="L14" title="All 2 branches covered.">            criticalLow &lt; normalLow &amp;&amp;</span>
+<span class="fc bfc" id="L15" title="All 2 branches covered.">            normalLow &lt; normalHigh &amp;&amp;</span>
+<span class="pc bpc" id="L16" title="1 of 2 branches missed.">            normalHigh &lt; criticalHigh</span>
+
+    fun status(value: Double): String {
+<span class="pc bpc" id="L19" title="1 of 10 branches missed.">        require(valid() &amp;&amp; value.isFinite() &amp;&amp; value &gt;= 0)</span>
+<span class="fc bfc" id="L20" title="All 4 branches covered.">        return if (value &lt; criticalLow || value &gt; criticalHigh) &quot;CRÍTICO&quot;</span>
+<span class="fc bfc" id="L21" title="All 4 branches covered.">        else if (value &lt; normalLow || value &gt; normalHigh) &quot;ADVERTENCIA&quot; else &quot;NORMAL&quot;</span>
+    }
+}
+
+object ChlorineRules {
+<span class="fc" id="L26">    val format: DateTimeFormatter =</span>
+<span class="fc" id="L27">        DateTimeFormatter.ofPattern(&quot;uuuu-MM-dd HH:mm&quot;)</span>
+<span class="fc" id="L28">            .withResolverStyle(java.time.format.ResolverStyle.STRICT)</span>
+
+    fun number(value: String) =
+<span class="fc bfc" id="L31" title="All 10 branches covered.">        value.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() &amp;&amp; it &gt;= 0 }</span>
+
+    fun validate(
+        point: Int,
+        count: Int,
+        value: String,
+        date: String,
+        ranges: ChlorineRanges?,
+<span class="fc" id="L39">    ): Map&lt;String, String&gt; = buildMap {</span>
+<span class="pc bpc" id="L40" title="1 of 6 branches missed.">        if (point !in 0 until count) put(&quot;point&quot;, &quot;Selecciona un punto de medición.&quot;)</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        if (number(value) == null) put(&quot;value&quot;, &quot;Ingresa un número finito mayor o igual a cero.&quot;)</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">        val parsed = runCatching { LocalDateTime.parse(date, format) }.getOrNull()</span>
+        if (
+<span class="fc bfc" id="L44" title="All 2 branches covered.">            parsed == null ||</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">                parsed.isAfter(</span>
+<span class="fc" id="L46">                    LocalDateTime.now(java.time.ZoneId.of(&quot;America/Santiago&quot;)).plusMinutes(1)</span>
+                )
+        )
+<span class="fc" id="L49">            put(&quot;date&quot;, &quot;Usa yyyy-MM-dd HH:mm, sin fecha futura.&quot;)</span>
+<span class="pc bpc" id="L50" title="1 of 6 branches missed.">        if (ranges?.valid() != true)</span>
+<span class="fc" id="L51">            put(&quot;ranges&quot;, &quot;Configura y guarda los cuatro umbrales antes de registrar.&quot;)</span>
+<span class="fc" id="L52">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

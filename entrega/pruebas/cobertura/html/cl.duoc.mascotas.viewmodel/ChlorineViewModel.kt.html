@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChlorineViewModel.kt</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">cl.duoc.mascotas.viewmodel</a> &gt; <span class="el_source">ChlorineViewModel.kt</span></div><h1>ChlorineViewModel.kt</h1><pre class="source lang-java linenums">package cl.duoc.mascotas.viewmodel
+
+import android.app.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import cl.duoc.mascotas.MainActivity
+import cl.duoc.mascotas.R
+import cl.duoc.mascotas.data.*
+import cl.duoc.mascotas.model.*
+import cl.duoc.mascotas.repository.PhotoStorage
+import java.io.IOException
+import java.time.LocalDateTime
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
+
+<span class="fc" id="L27">private val Context.chlorinePreferences by preferencesDataStore(&quot;chlorine_ranges&quot;)</span>
+
+<span class="pc" id="L29">class ChlorineViewModel(</span>
+<span class="fc" id="L30">    private val context: Context,</span>
+<span class="fc" id="L31">    private val repository: ChlorineRepository,</span>
+<span class="pc" id="L32">    private val accounts: AccountsApi = Services.accounts,</span>
+<span class="pc" id="L33">    private val climate: ClimateApi = Services.climate,</span>
+<span class="pc" id="L34">) : ViewModel() {</span>
+<span class="fc" id="L35">    val measurements =</span>
+<span class="fc" id="L36">        repository.measurements.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())</span>
+<span class="fc" id="L37">    val actions = repository.actions.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())</span>
+<span class="pc" id="L38">    val points = MutableStateFlow&lt;List&lt;MonitoringPoint&gt;&gt;(emptyList())</span>
+<span class="fc" id="L39">    val ranges =</span>
+<span class="fc" id="L40">        context.chlorinePreferences.data</span>
+<span class="fc" id="L41">            .map { p -&gt;</span>
+                val v = (0..3).map { p[doublePreferencesKey(&quot;range_$it&quot;)] }
+                if (v.all { it != null }) ChlorineRanges(v[0]!!, v[1]!!, v[2]!!, v[3]!!) else null
+            }
+<span class="fc" id="L45">            .stateIn(viewModelScope, SharingStarted.Eagerly, null)</span>
+<span class="fc" id="L46">    val message = MutableStateFlow&lt;String?&gt;(null)</span>
+<span class="fc" id="L47">    val busy = MutableStateFlow(false)</span>
+<span class="fc" id="L48">    val errors = MutableStateFlow&lt;Map&lt;String, String&gt;&gt;(emptyMap())</span>
+<span class="fc" id="L49">    val selected = MutableStateFlow(-1)</span>
+<span class="fc" id="L50">    val value = MutableStateFlow(&quot;&quot;)</span>
+<span class="nc" id="L51">    val date =</span>
+<span class="fc" id="L52">        MutableStateFlow(</span>
+<span class="fc" id="L53">            LocalDateTime.now(java.time.ZoneId.of(&quot;America/Santiago&quot;)).format(ChlorineRules.format)</span>
+        )
+<span class="fc" id="L55">    val photo = MutableStateFlow&lt;String?&gt;(null)</span>
+<span class="fc" id="L56">    private val storage = PhotoStorage(context)</span>
+    private var pendingPhoto: android.net.Uri? = null
+<span class="fc" id="L58">    val session = MutableStateFlow&lt;Session?&gt;(null)</span>
+<span class="fc" id="L59">    val connected = MutableStateFlow(false)</span>
+<span class="fc" id="L60">    val weather = MutableStateFlow(&quot;Consultando clima…&quot;)</span>
+<span class="fc" id="L61">    private var requestId = UUID.randomUUID().toString()</span>
+<span class="fc" id="L62">    private var actionKey = UUID.randomUUID().toString()</span>
+    private var lastAction: Triple&lt;Long, String, Boolean&gt;? = null
+    private var editId = 0L
+<span class="fc" id="L65">    private var source = &quot;Control manual&quot;</span>
+    private val token
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">        get() = requireNotNull(session.value).token</span>
+
+    fun authenticate(mode: Mode, form: Credentials) {
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        AccountRules.validate(mode, form)?.let {</span>
+<span class="fc" id="L71">            feedback(it)</span>
+<span class="fc" id="L72">            return</span>
+        }
+<span class="fc" id="L74">        task {</span>
+<span class="fc" id="L75">            session.value =</span>
+<span class="fc bfc" id="L76" title="All 3 branches covered.">                when (mode) {</span>
+<span class="fc" id="L77">                    Mode.LOGIN -&gt; accounts.login(form)</span>
+<span class="fc" id="L78">                    Mode.REGISTER -&gt; accounts.register(form)</span>
+<span class="fc" id="L79">                    Mode.RECOVER -&gt; accounts.recover(form)</span>
+                }
+<span class="fc" id="L81">            sync()</span>
+<span class="fc" id="L82">        }</span>
+<span class="fc" id="L83">    }</span>
+
+    fun profile(name: String) {
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        if (!AccountRules.name(name)) {</span>
+<span class="fc" id="L87">            feedback(&quot;Usa un nombre de 2 a 60 caracteres.&quot;)</span>
+<span class="fc" id="L88">            return</span>
+        }
+<span class="fc" id="L90">        task {</span>
+<span class="fc" id="L91">            session.value = accounts.profile(token, Profile(name.trim()))</span>
+<span class="fc" id="L92">            feedback(&quot;Perfil actualizado.&quot;)</span>
+<span class="fc" id="L93">        }</span>
+<span class="fc" id="L94">    }</span>
+
+<span class="fc" id="L96">    fun logout() = task {</span>
+<span class="fc" id="L97">        val current = token</span>
+<span class="fc" id="L98">        session.value = null</span>
+<span class="fc" id="L99">        connected.value = false</span>
+<span class="fc" id="L100">        reset()</span>
+<span class="pc bpc" id="L101" title="2 of 4 branches missed.">        if (current.isNotEmpty())</span>
+<span class="fc" id="L102">            try {</span>
+<span class="fc" id="L103">                accounts.logout(current)</span>
+<span class="fc" id="L104">            } catch (e: IOException) {</span>
+<span class="fc" id="L105">                feedback(&quot;Sesión cerrada en este dispositivo.&quot;)</span>
+            }
+<span class="fc" id="L107">    }</span>
+
+    fun cache() {
+<span class="fc" id="L110">        connected.value = false</span>
+<span class="fc" id="L111">        session.value = Session(&quot;&quot;, &quot;Consulta local&quot;, &quot;LOCAL&quot;, &quot;&quot;)</span>
+<span class="fc" id="L112">        points.value = emptyList()</span>
+<span class="fc" id="L113">        message.value = &quot;Solo lectura de controles ficticios guardados en el equipo.&quot;</span>
+<span class="fc" id="L114">    }</span>
+
+<span class="pc" id="L116">    fun refresh() = task { sync() }</span>
+
+    private suspend fun sync() {
+<span class="fc" id="L119">        connected.value = false</span>
+<span class="fc" id="L120">        loadWeather()</span>
+<span class="fc" id="L121">        points.value = repository.points()</span>
+<span class="fc" id="L122">        persist(repository.ranges())</span>
+<span class="fc" id="L123">        repository.refresh(token)</span>
+<span class="fc" id="L124">        connected.value = true</span>
+<span class="fc" id="L125">    }</span>
+
+    fun loadWeather() =
+<span class="fc" id="L128">        viewModelScope.launch {</span>
+<span class="fc" id="L129">            weather.value = &quot;Consultando clima…&quot;</span>
+<span class="fc" id="L130">            try {</span>
+<span class="fc" id="L131">                val c = climate.weather().current</span>
+<span class="fc" id="L132">                weather.value = &quot;${c.temperature_2m} °C   ·   ${c.relative_humidity_2m}% humedad&quot;</span>
+<span class="nc" id="L133">            } catch (e: CancellationException) {</span>
+<span class="nc" id="L134">                throw e</span>
+<span class="fc" id="L135">            } catch (_: Exception) {</span>
+<span class="fc" id="L136">                weather.value = &quot;Clima no disponible&quot;</span>
+            }
+<span class="fc" id="L138">        }</span>
+
+    fun now() {
+<span class="fc" id="L141">        date.value =</span>
+<span class="fc" id="L142">            LocalDateTime.now(java.time.ZoneId.of(&quot;America/Santiago&quot;)).format(ChlorineRules.format)</span>
+<span class="fc" id="L143">    }</span>
+
+    fun openAlerts(entries: List&lt;Measurement&gt;, actions: List&lt;CorrectiveAction&gt;): List&lt;Measurement&gt; {
+<span class="fc" id="L146">        val closed = actions.filter { it.resolved }.map { it.measurementId }.toSet()</span>
+<span class="pc bpc" id="L147" title="1 of 4 branches missed.">        return entries.filter { it.status != &quot;NORMAL&quot; &amp;&amp; it.id !in closed }</span>
+    }
+
+    fun reset() {
+<span class="fc" id="L151">        requestId = UUID.randomUUID().toString()</span>
+<span class="fc" id="L152">        editId = 0</span>
+<span class="fc" id="L153">        source = &quot;Control manual&quot;</span>
+<span class="fc" id="L154">        selected.value = -1</span>
+<span class="fc" id="L155">        value.value = &quot;&quot;</span>
+<span class="fc" id="L156">        date.value =</span>
+<span class="fc" id="L157">            LocalDateTime.now(java.time.ZoneId.of(&quot;America/Santiago&quot;)).format(ChlorineRules.format)</span>
+<span class="fc" id="L158">        photo.value = null</span>
+<span class="fc" id="L159">        errors.value = emptyMap()</span>
+<span class="fc" id="L160">    }</span>
+
+    fun edit(m: Measurement) {
+<span class="fc" id="L163">        reset()</span>
+<span class="fc" id="L164">        editId = m.id</span>
+<span class="fc" id="L165">        source = m.source</span>
+<span class="fc" id="L166">        selected.value = points.value.indexOf(MonitoringPoint(m.farm, m.shed, m.point))</span>
+<span class="fc" id="L167">        value.value = m.chlorine.toString()</span>
+<span class="fc" id="L168">        date.value = m.measuredAt</span>
+<span class="fc" id="L169">        photo.value = m.photoUri</span>
+<span class="fc" id="L170">    }</span>
+
+    private suspend fun persist(r: ChlorineRanges) {
+<span class="pc bpc" id="L173" title="1 of 2 branches missed.">        context.chlorinePreferences.edit { p -&gt;</span>
+<span class="fc" id="L174">            listOf(r.criticalLow, r.normalLow, r.normalHigh, r.criticalHigh).forEachIndexed { i, n</span>
+                -&gt;
+<span class="fc" id="L176">                p[doublePreferencesKey(&quot;range_$i&quot;)] = n</span>
+<span class="fc" id="L177">            }</span>
+<span class="fc" id="L178">        }</span>
+<span class="nc" id="L179">    }</span>
+
+    fun saveRanges(values: List&lt;String&gt;) {
+<span class="fc" id="L182">        val numbers = values.map(ChlorineRules::number)</span>
+<span class="fc" id="L183">        val r =</span>
+<span class="pc bpc" id="L184" title="3 of 6 branches missed.">            if (numbers.size == 4 &amp;&amp; numbers.all { it != null })</span>
+<span class="fc" id="L185">                ChlorineRanges(numbers[0]!!, numbers[1]!!, numbers[2]!!, numbers[3]!!)</span>
+<span class="nc" id="L186">            else null</span>
+<span class="pc bpc" id="L187" title="1 of 6 branches missed.">        if (r?.valid() != true) {</span>
+<span class="fc" id="L188">            message.value =</span>
+<span class="fc" id="L189">                &quot;Orden requerido: crítico inferior &lt; normal inferior &lt; normal superior &lt; crítico superior. Sin valores oficiales predefinidos.&quot;</span>
+<span class="fc" id="L190">            return</span>
+        }
+<span class="fc" id="L192">        task {</span>
+<span class="fc" id="L193">            persist(repository.configure(token, r))</span>
+<span class="fc" id="L194">            feedback(&quot;Umbrales guardados para los próximos controles.&quot;)</span>
+<span class="fc" id="L195">        }</span>
+<span class="fc" id="L196">    }</span>
+
+    fun save(onSaved: () -&gt; Unit) {
+<span class="pc bpc" id="L199" title="1 of 2 branches missed.">        if (busy.value) return</span>
+<span class="fc" id="L200">        errors.value =</span>
+<span class="fc" id="L201">            ChlorineRules.validate(</span>
+<span class="fc" id="L202">                selected.value,</span>
+<span class="fc" id="L203">                points.value.size,</span>
+<span class="fc" id="L204">                value.value,</span>
+<span class="fc" id="L205">                date.value,</span>
+<span class="fc" id="L206">                ranges.value,</span>
+            )
+<span class="fc bfc" id="L208" title="All 4 branches covered.">        if (errors.value.isNotEmpty()) return</span>
+<span class="fc" id="L209">        val p = points.value[selected.value]</span>
+<span class="fc" id="L210">        val r = ranges.value!!</span>
+<span class="fc" id="L211">        val level = ChlorineRules.number(value.value)!!</span>
+<span class="fc" id="L212">        val measurement =</span>
+<span class="fc" id="L213">            Measurement(</span>
+<span class="fc" id="L214">                id = editId,</span>
+<span class="fc" id="L215">                source = source,</span>
+<span class="fc" id="L216">                farm = p.farm,</span>
+<span class="fc" id="L217">                shed = p.shed,</span>
+<span class="fc" id="L218">                point = p.name,</span>
+<span class="fc" id="L219">                chlorine = level,</span>
+<span class="fc" id="L220">                measuredAt = date.value,</span>
+<span class="fc" id="L221">                status = r.status(level),</span>
+<span class="fc" id="L222">                limits = &quot;${r.criticalLow} / ${r.normalLow} / ${r.normalHigh} / ${r.criticalHigh}&quot;,</span>
+<span class="fc" id="L223">                photoUri = photo.value,</span>
+            )
+<span class="fc" id="L225">        task {</span>
+<span class="fc" id="L226">            val saved = repository.save(token, measurement, requestId)</span>
+<span class="fc" id="L227">            val notified = notify(saved)</span>
+<span class="fc" id="L228">            reset()</span>
+<span class="fc" id="L229">            message.value =</span>
+<span class="pc bpc" id="L230" title="1 of 4 branches missed.">                if (saved.status != &quot;NORMAL&quot; &amp;&amp; !notified)</span>
+<span class="nc" id="L231">                    &quot;Medición guardada; alerta visible en la app. Notificaciones del sistema deshabilitadas.&quot;</span>
+<span class="fc" id="L232">                else &quot;Medición guardada: ${saved.status}.&quot;</span>
+<span class="fc" id="L233">            onSaved()</span>
+<span class="fc" id="L234">        }</span>
+<span class="fc" id="L235">    }</span>
+
+    fun simulate(onSaved: () -&gt; Unit) {
+<span class="pc bpc" id="L238" title="1 of 2 branches missed.">        if (points.value.isEmpty()) return</span>
+<span class="pc bpc" id="L239" title="1 of 2 branches missed.">        if (ranges.value == null) {</span>
+<span class="nc" id="L240">            message.value =</span>
+<span class="nc" id="L241">                &quot;Configura primero los rangos; el origen de prueba no define límites oficiales.&quot;</span>
+<span class="nc" id="L242">            return</span>
+        }
+<span class="fc" id="L244">        reset()</span>
+<span class="fc" id="L245">        source = &quot;Simulación&quot;</span>
+<span class="fc" id="L246">        selected.value = 0</span>
+<span class="fc" id="L247">        value.value = (ranges.value!!.criticalHigh + 0.1).toString()</span>
+<span class="fc" id="L248">        date.value =</span>
+<span class="fc" id="L249">            LocalDateTime.now(java.time.ZoneId.of(&quot;America/Santiago&quot;)).format(ChlorineRules.format)</span>
+<span class="fc" id="L250">        photo.value = null</span>
+<span class="fc" id="L251">        save(onSaved)</span>
+<span class="fc" id="L252">    }</span>
+
+    fun addAction(id: Long, description: String, resolved: Boolean) {
+<span class="pc bpc" id="L255" title="1 of 6 branches missed.">        if (description.trim().length !in 5..500) {</span>
+<span class="fc" id="L256">            message.value = &quot;La acción debe contener entre 5 y 500 caracteres.&quot;</span>
+<span class="fc" id="L257">            return</span>
+        }
+<span class="fc" id="L259">        val input = Triple(id, description.trim(), resolved)</span>
+<span class="pc bpc" id="L260" title="1 of 2 branches missed.">        if (input != lastAction) actionKey = UUID.randomUUID().toString()</span>
+<span class="fc" id="L261">        lastAction = input</span>
+<span class="fc" id="L262">        task {</span>
+<span class="fc" id="L263">            repository.addAction(token, id, description.trim(), resolved, actionKey)</span>
+<span class="fc" id="L264">            actionKey = UUID.randomUUID().toString()</span>
+<span class="fc" id="L265">            feedback(&quot;Acción registrada.&quot;)</span>
+<span class="fc" id="L266">        }</span>
+<span class="fc" id="L267">    }</span>
+
+<span class="fc" id="L269">    fun delete(id: Long, after: () -&gt; Unit) = task {</span>
+<span class="fc" id="L270">        repository.delete(token, id)</span>
+<span class="fc" id="L271">        after()</span>
+<span class="fc" id="L272">    }</span>
+
+<span class="nc" id="L274">    fun captureUri(): android.net.Uri = storage.createCapture().also { pendingPhoto = it }</span>
+
+    fun captured(success: Boolean) {
+<span class="nc bnc" id="L277" title="All 2 branches missed.">        val uri = pendingPhoto ?: return</span>
+<span class="nc" id="L278">        pendingPhoto = null</span>
+<span class="nc bnc" id="L279" title="All 2 branches missed.">        if (!success) {</span>
+<span class="nc" id="L280">            storage.discardCapture(uri.toString())</span>
+<span class="nc" id="L281">            return</span>
+        }
+<span class="nc" id="L283">        task { photo.value = storage.validateCapture(uri) }</span>
+<span class="nc" id="L284">    }</span>
+
+<span class="nc" id="L286">    fun importPhoto(uri: android.net.Uri) = task { photo.value = storage.importImage(uri) }</span>
+
+    fun feedback(text: String) {
+<span class="fc" id="L289">        message.value = text</span>
+<span class="fc" id="L290">    }</span>
+
+    private fun task(block: suspend () -&gt; Unit) {
+<span class="pc bpc" id="L293" title="1 of 2 branches missed.">        if (busy.value) return</span>
+<span class="fc" id="L294">        busy.value = true</span>
+<span class="fc" id="L295">        message.value = null</span>
+<span class="fc" id="L296">        viewModelScope.launch {</span>
+<span class="fc" id="L297">            try {</span>
+<span class="fc" id="L298">                block()</span>
+<span class="nc" id="L299">            } catch (e: CancellationException) {</span>
+<span class="nc" id="L300">                throw e</span>
+<span class="nc" id="L301">            } catch (e: HttpException) {</span>
+<span class="nc" id="L302">                feedback(</span>
+<span class="nc bnc" id="L303" title="All 5 branches missed.">                    when (e.code()) {</span>
+                        401 -&gt;
+<span class="nc bnc" id="L305" title="All 2 branches missed.">                            if (session.value == null) &quot;Revisa el correo, la clave o el código.&quot;</span>
+<span class="nc" id="L306">                            else &quot;Sesión vencida. Sal y vuelve a ingresar.&quot;</span>
+<span class="nc" id="L307">                        403 -&gt; &quot;Tu perfil no permite esta operación.&quot;</span>
+<span class="nc" id="L308">                        409 -&gt; &quot;Ya hay una cuenta con ese correo.&quot;</span>
+<span class="nc" id="L309">                        404 -&gt; &quot;Registro no encontrado. Actualiza los controles.&quot;</span>
+<span class="nc" id="L310">                        else -&gt; &quot;Revisa los datos o reintenta. HTTP ${e.code()}.&quot;</span>
+                    }
+                )
+<span class="fc" id="L313">            } catch (e: IOException) {</span>
+<span class="fc" id="L314">                connected.value = false</span>
+<span class="fc" id="L315">                feedback(&quot;Sin conexión al servidor. Conservamos la copia local. Vuelve a intentar.&quot;)</span>
+<span class="fc" id="L316">            } catch (e: Exception) {</span>
+<span class="fc" id="L317">                feedback(&quot;No se completó la operación. Revisa los datos e inténtalo otra vez.&quot;)</span>
+            } finally {
+<span class="fc" id="L319">                busy.value = false</span>
+            }
+<span class="fc" id="L321">        }</span>
+<span class="fc" id="L322">    }</span>
+
+    private fun notify(m: Measurement): Boolean {
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (m.status == &quot;NORMAL&quot;) return false</span>
+<span class="fc" id="L326">        val manager = NotificationManagerCompat.from(context)</span>
+        if (
+<span class="pc bpc" id="L328" title="1 of 2 branches missed.">            !manager.areNotificationsEnabled() ||</span>
+<span class="pc bpc" id="L329" title="1 of 2 branches missed.">                (Build.VERSION.SDK_INT &gt;= 33 &amp;&amp;</span>
+<span class="nc bnc" id="L330" title="All 2 branches missed.">                    ContextCompat.checkSelfPermission(</span>
+<span class="nc" id="L331">                        context,</span>
+<span class="nc" id="L332">                        android.Manifest.permission.POST_NOTIFICATIONS,</span>
+                    ) != PackageManager.PERMISSION_GRANTED)
+        )
+<span class="nc" id="L335">            return false</span>
+<span class="fc" id="L336">        context</span>
+<span class="fc" id="L337">            .getSystemService(NotificationManager::class.java)</span>
+<span class="fc" id="L338">            .createNotificationChannel(</span>
+<span class="fc" id="L339">                NotificationChannel(</span>
+<span class="fc" id="L340">                    &quot;chlorine_alerts&quot;,</span>
+<span class="fc" id="L341">                    &quot;Desviaciones de cloro&quot;,</span>
+<span class="fc" id="L342">                    NotificationManager.IMPORTANCE_HIGH,</span>
+                )
+            )
+<span class="fc" id="L345">        val pending =</span>
+<span class="fc" id="L346">            PendingIntent.getActivity(</span>
+<span class="fc" id="L347">                context,</span>
+<span class="fc" id="L348">                0,</span>
+<span class="fc" id="L349">                Intent(context, MainActivity::class.java),</span>
+<span class="fc" id="L350">                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,</span>
+            )
+<span class="fc" id="L352">        return try {</span>
+<span class="fc" id="L353">            manager.notify(</span>
+<span class="fc" id="L354">                m.id.toInt(),</span>
+<span class="fc" id="L355">                NotificationCompat.Builder(context, &quot;chlorine_alerts&quot;)</span>
+<span class="fc" id="L356">                    .setSmallIcon(R.drawable.ic_water)</span>
+<span class="fc" id="L357">                    .setContentTitle(&quot;Cloro: ${m.status}&quot;)</span>
+<span class="fc" id="L358">                    .setContentText(&quot;${m.farm} · ${m.point}: ${m.chlorine} mg/L&quot;)</span>
+<span class="fc" id="L359">                    .setContentIntent(pending)</span>
+<span class="fc" id="L360">                    .setAutoCancel(true)</span>
+<span class="fc" id="L361">                    .build(),</span>
+            )
+<span class="fc" id="L363">            true</span>
+<span class="nc" id="L364">        } catch (_: SecurityException) {</span>
+<span class="pc" id="L365">            false</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

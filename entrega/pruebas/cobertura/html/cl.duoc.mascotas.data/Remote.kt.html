@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Remote.kt</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">cl.duoc.mascotas.data</a> &gt; <span class="el_source">Remote.kt</span></div><h1>Remote.kt</h1><pre class="source lang-java linenums">package cl.duoc.mascotas.data
+
+import cl.duoc.mascotas.model.ChlorineRanges
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.*
+
+<span class="fc" id="L8">data class Session(</span>
+<span class="pc" id="L9">    val email: String,</span>
+<span class="fc" id="L10">    val name: String,</span>
+<span class="fc" id="L11">    val role: String,</span>
+<span class="fc" id="L12">    val token: String,</span>
+<span class="pc" id="L13">    val code: String? = null,</span>
+<span class="fc" id="L14">) {</span>
+    val canRecord
+<span class="fc" id="L16">        get() = role in listOf(&quot;OPERARIO&quot;, &quot;SUPERVISOR&quot;, &quot;ADMINISTRADOR&quot;)</span>
+
+    val canEdit
+<span class="pc bpc" id="L19" title="1 of 4 branches missed.">        get() = role == &quot;SUPERVISOR&quot; || canDelete</span>
+
+    val canDelete
+<span class="fc" id="L22">        get() = role == &quot;ADMINISTRADOR&quot;</span>
+}
+
+<span class="pc" id="L25">data class Credentials(</span>
+<span class="fc" id="L26">    val email: String,</span>
+<span class="fc" id="L27">    val password: String,</span>
+<span class="pc" id="L28">    val name: String = &quot;&quot;,</span>
+<span class="pc" id="L29">    val code: String = &quot;&quot;,</span>
+<span class="nc" id="L30">)</span>
+
+<span class="fc" id="L32">data class Profile(val name: String)</span>
+
+interface AccountsApi {
+    @POST(&quot;login&quot;) suspend fun login(@Body form: Credentials): Session
+
+    @POST(&quot;register&quot;) suspend fun register(@Body form: Credentials): Session
+
+    @POST(&quot;recover&quot;) suspend fun recover(@Body form: Credentials): Session
+
+    @PUT(&quot;me&quot;)
+    suspend fun profile(@Header(&quot;Authorization&quot;) token: String, @Body form: Profile): Session
+
+    @DELETE(&quot;session&quot;) suspend fun logout(@Header(&quot;Authorization&quot;) token: String)
+}
+
+<span class="fc" id="L47">data class Control(</span>
+<span class="fc" id="L48">    val farm: String,</span>
+<span class="fc" id="L49">    val shed: String,</span>
+<span class="fc" id="L50">    val point: String,</span>
+<span class="fc" id="L51">    val chlorine: Double,</span>
+<span class="fc" id="L52">    val measuredAt: String,</span>
+<span class="pc" id="L53">    val requestId: String,</span>
+<span class="fc" id="L54">    val source: String,</span>
+)
+
+<span class="fc" id="L57">data class ActionForm(</span>
+<span class="fc" id="L58">    val measurementId: Long,</span>
+<span class="fc" id="L59">    val description: String,</span>
+<span class="fc" id="L60">    val resolved: Boolean,</span>
+<span class="pc" id="L61">    val requestId: String,</span>
+)
+
+interface MonitorApi : MonitoringApi {
+    @GET(&quot;points&quot;) override suspend fun points(): List&lt;MonitoringPoint&gt;
+
+    @GET(&quot;ranges&quot;) suspend fun ranges(): ChlorineRanges
+
+    @PUT(&quot;ranges&quot;)
+    suspend fun ranges(
+        @Header(&quot;Authorization&quot;) token: String,
+        @Body ranges: ChlorineRanges,
+    ): ChlorineRanges
+
+    @GET(&quot;measurements&quot;) suspend fun list(@Header(&quot;Authorization&quot;) token: String): List&lt;Measurement&gt;
+
+    @POST(&quot;measurements&quot;)
+    suspend fun create(@Header(&quot;Authorization&quot;) token: String, @Body body: Control): Measurement
+
+    @PUT(&quot;measurements/{id}&quot;)
+    suspend fun update(
+        @Header(&quot;Authorization&quot;) token: String,
+        @Path(&quot;id&quot;) id: Long,
+        @Body body: Control,
+    ): Measurement
+
+    @DELETE(&quot;measurements/{id}&quot;)
+    suspend fun delete(@Header(&quot;Authorization&quot;) token: String, @Path(&quot;id&quot;) id: Long)
+
+    @GET(&quot;actions&quot;)
+    suspend fun actions(@Header(&quot;Authorization&quot;) token: String): List&lt;CorrectiveAction&gt;
+
+    @POST(&quot;actions&quot;)
+    suspend fun action(
+        @Header(&quot;Authorization&quot;) token: String,
+        @Body body: ActionForm,
+    ): CorrectiveAction
+}
+
+<span class="fc" id="L100">data class Weather(val current: Conditions)</span>
+
+<span class="fc" id="L102">data class Conditions(val temperature_2m: Double, val relative_humidity_2m: Int)</span>
+
+interface ClimateApi {
+    @GET(&quot;v1/forecast?latitude=-33.69&amp;longitude=-71.22&amp;current=temperature_2m,relative_humidity_2m&quot;)
+    suspend fun weather(): Weather
+}
+
+object Services {
+    private inline fun &lt;reified T&gt; api(url: String): T =
+        Retrofit.Builder()
+            .baseUrl(url)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(T::class.java)
+
+<span class="nc" id="L117">    val accounts by lazy { api&lt;AccountsApi&gt;(&quot;http://10.0.2.2:8081/api/&quot;) }</span>
+<span class="nc" id="L118">    val monitor by lazy { api&lt;MonitorApi&gt;(&quot;http://10.0.2.2:8080/api/&quot;) }</span>
+<span class="nc" id="L119">    val climate by lazy { api&lt;ClimateApi&gt;(&quot;https://api.open-meteo.com/&quot;) }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

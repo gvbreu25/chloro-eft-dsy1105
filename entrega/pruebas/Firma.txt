@@ -1,0 +1,17 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=Chloro EFT, OU=DSY1105
+Signer #1 certificate SHA-256 digest: 05f364f7e4eded81f6e3af2fdc294701e120ce649bd1000fbbb8fbdd2b61e157
+Signer #1 certificate SHA-1 digest: 3f228b0a7c05c288c2f20f7e5c24b9ae22b7a7cb
+Signer #1 certificate MD5 digest: 6ee61376d2a3cb2924b43bb667f2069f
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: f3ea5eab22330dd4b5d177ec3f13194207c5179a3f6fdc1ca93e9f2e7ebede48
+Signer #1 public key SHA-1 digest: d91c11060481b159b8781a1c78fee69f0aa2956c
+Signer #1 public key MD5 digest: 7c6f2d9bdf96794e8cce9e1c656f75d7
